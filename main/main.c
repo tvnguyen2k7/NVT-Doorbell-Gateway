@@ -63,7 +63,7 @@ static uint64_t ms(void){return (uint64_t)(esp_timer_get_time()/1000);}
 static stats_t snapshot(void){LOCK();stats_t s=stats;UNLOCK();return s;}
 static void sync_rf(void){
  LOCK();
- stats.learned=rf_frame_valid(&engine.saved);stats.learning=engine.learning;
+ stats.learned=nvt_rf_frame_valid(&engine.saved);stats.learning=engine.learning;
  stats.learn_presses=engine.learn_presses;stats.pulses=engine.saved.count;
  stats.valid_frames=engine.valid_frames;stats.matched_frames=engine.matched_frames;stats.rejected_frames=engine.rejected_frames;
  UNLOCK();
@@ -94,11 +94,11 @@ static void load_settings(void){
  rf_frame_t f={0};config_t tmp={0};nvs_handle_t h;
  if(nvs_ok&&nvs_open(NS,NVS_READONLY,&h)==ESP_OK){
   size_t n=sizeof(tmp);if(nvs_get_blob(h,"config",&tmp,&n)==ESP_OK&&n==sizeof(tmp)&&config_valid(&tmp)){cfg=tmp;config_saved=true;}
-  n=sizeof(f);if(nvs_get_blob(h,"rf",&f,&n)!=ESP_OK||n!=sizeof(f)||!rf_frame_valid(&f))memset(&f,0,sizeof(f));
+  n=sizeof(f);if(nvs_get_blob(h,"rf",&f,&n)!=ESP_OK||n!=sizeof(f)||!nvt_rf_frame_valid(&f))memset(&f,0,sizeof(f));
   nvs_close(h);
  }
- rf_init(&engine,&f);
- stats.rf_saved=rf_frame_valid(&f);sync_rf();
+ nvt_rf_init(&engine,&f);
+ stats.rf_saved=nvt_rf_frame_valid(&f);sync_rf();
 }
 static void ring_enqueue(bool test){
  ring_t e={.when=ms(),.test=test};
@@ -107,7 +107,7 @@ static void ring_enqueue(bool test){
 }
 static void handle_frame(const rf_frame_t *f,void *unused){
  (void)unused;
- rf_result_t r=rf_feed(&engine,f,ms());
+ rf_result_t r=nvt_rf_feed(&engine,f,ms());
  if(r==RF_RING)ring_enqueue(false);
  if(r==RF_LEARNED){
   bool ok=save_blob("rf",&engine.saved,sizeof(engine.saved));
@@ -132,14 +132,14 @@ static void rf_task(void *arg){
  while(1){
   rf_cmd_t cmd;
   while(xQueueReceive(rf_commands,&cmd,0)==pdTRUE){
-   if(cmd==CMD_LEARN)rf_begin(&engine,ms());
-   else if(cmd==CMD_CANCEL)rf_cancel(&engine);
+   if(cmd==CMD_LEARN)nvt_rf_begin(&engine,ms());
+   else if(cmd==CMD_CANCEL)nvt_rf_cancel(&engine);
    else if(cmd==CMD_FORGET){
     rf_frame_t empty={0};
-    if(save_blob("rf",&empty,sizeof(empty))){rf_init(&engine,NULL);LOCK();stats.rf_saved=false;UNLOCK();}
+    if(save_blob("rf",&empty,sizeof(empty))){nvt_rf_init(&engine,NULL);LOCK();stats.rf_saved=false;UNLOCK();}
    }
   }
-  rf_tick(&engine,ms());sync_rf();
+  nvt_rf_tick(&engine,ms());sync_rf();
   if(!armed){
    if(rmt_receive(rx_channel,rx_buffer,sizeof(rx_buffer),&limits)!=ESP_OK){
     LOCK();stats.rf_errors++;UNLOCK();vTaskDelay(pdMS_TO_TICKS(200));continue;
@@ -158,7 +158,7 @@ static void rf_task(void *arg){
   }
   LOCK();stats.captures++;UNLOCK();
   /* Full buffers may be truncated; accept only pieces with explicit gaps. */
-  rf_split(pulse_buffer,count,n<RX_SYMBOLS,handle_frame,NULL);sync_rf();
+  nvt_rf_split(pulse_buffer,count,n<RX_SYMBOLS,handle_frame,NULL);sync_rf();
  }
 fail:
  LOCK();stats.rf_ok=false;stats.rf_errors++;UNLOCK();

@@ -15,6 +15,7 @@ jobs:
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
+          python tools/patch_http_compat.py
           cc -std=c11 -Wall -Wextra -Werror -I main main/rf_learning.c tests/test_rf.c -o /tmp/test-rf
           /tmp/test-rf
           idf.py set-target esp32
