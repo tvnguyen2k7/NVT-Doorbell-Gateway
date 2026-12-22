@@ -1,0 +1,53 @@
+name: ESP32 firmware
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.3.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify RF learning and build firmware
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          cc -std=c11 -Wall -Wextra -Werror -I main main/rf_learning.c tests/test_rf.c -o /tmp/test-rf
+          /tmp/test-rf
+          idf.py set-target esp32
+          idf.py build
+          idf.py merge-bin -o firmware.bin
+          mkdir -p dist
+          cp build/firmware.bin dist/firmware.bin
+          cp build/nvt_doorbell_gateway.bin dist/firmware-update.bin
+          cp FLASH.md dist/FLASH.md
+          python -c 'import json; x=json.load(open("build/flasher_args.json")); assert int(x["app"]["offset"],0)==0x10000'
+          esptool.py --chip esp32 image_info dist/firmware-update.bin
+          (cd dist && sha256sum *.bin > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NVT-Doorbell-Gateway-v0.1.0
+          path: dist/
+          if-no-files-found: error
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NVT-Doorbell-Gateway-v0.1.0
+          path: dist
+      - name: Publish firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          tag="v0.1.0-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" dist/* --target "$SHA" --title "NVT Doorbell Gateway v0.1.0 (build ${GITHUB_RUN_NUMBER})" --notes "Receive-only RF learning; Wi-Fi setup; MQTT event output; hardware validation pending." --prerelease
